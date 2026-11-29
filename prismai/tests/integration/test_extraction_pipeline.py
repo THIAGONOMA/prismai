@@ -99,12 +99,35 @@ def test_extraction_pipeline():
     resp, metrics = extract_data(_DOC, _RECORD, schema, FakeExtractionLLM())
     assert isinstance(resp.resultado, ExtractionResult)
     assert resp.resultado.schema_version == "cochrane-default-v2"
-    assert len(resp.resultado.cells) > 0
+    fields = [c.field for c in resp.resultado.cells]
+    # Regression guard for operator.add 2x duplication bug
+    assert len(fields) == len(set(fields))
+    assert len(fields) == 11
     assert "latencia_s" in metrics
 
 
 def test_extraction_no_numeric_flags_on_clean_data():
     schema = COCHRANE_DEFAULT.model_dump()
     resp, _ = extract_data(_DOC, _RECORD, schema, FakeExtractionLLM())
-    n_flags = sum(len(c.flags) for c in resp.resultado.cells)
-    assert resp.resultado.consistency_flags == [] or n_flags == 0 or True
+    assert resp.resultado.consistency_flags == []
+
+
+def test_extraction_flags_missing_literal_citation():
+    class MissingCitationLLM:
+        def invoke(self, prompt: str):
+            data = [{"field": "n_total", "value": 999, "evidence_text": ""}] if "populacao" in prompt else []
+
+            class Resp:
+                pass
+
+            r = Resp()
+            r.content = json.dumps(data)
+            return r
+
+    schema = COCHRANE_DEFAULT.model_dump()
+    resp, _ = extract_data(_DOC, _RECORD, schema, MissingCitationLLM())
+    assert resp.degradado is True
+    n_total_cell = next(c for c in resp.resultado.cells if c.field == "n_total")
+    assert n_total_cell.needs_human_confirmation is True
+    assert n_total_cell.confidence == "low"
+    assert "sem citação literal" in n_total_cell.flags
