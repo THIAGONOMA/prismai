@@ -103,7 +103,10 @@ def chi2_sf(x: float, df: int) -> float:
         return 1.0
     if df <= 0:
         return 0.0
-    return _regularized_gamma_inc_upper(df / 2.0, x / 2.0)
+    a = df / 2.0
+    hx = x / 2.0
+    val = 1.0 - _regularized_gamma_inc(a, hx) if hx < a + 1.0 else _regularized_gamma_inc_upper(a, hx)
+    return max(0.0, min(1.0, val))
 
 
 def _regularized_beta_inc(a: float, b: float, x: float) -> float:

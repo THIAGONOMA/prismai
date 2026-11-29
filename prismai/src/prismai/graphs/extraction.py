@@ -25,8 +25,9 @@ class ExtractionState(TypedDict):
     protocolo: dict
     document: dict
     record: dict
-    schema: dict
-    cells: Annotated[list, operator.add]
+    schema: dict | None
+    raw_cells: Annotated[list, operator.add]
+    cells: list
     resultado: dict | None
     degradado: bool
     alertas: list
@@ -134,14 +135,14 @@ def _extrair_bloco(state: BlockState) -> dict:
                 "flags": flags,
             })
 
-        return {"cells": cells, "traces": [trace]}
+        return {"raw_cells": cells, "traces": [trace]}
     except Exception as e:
         trace["erro"] = str(e)
-        return {"cells": [], "traces": [trace]}
+        return {"raw_cells": [], "traces": [trace]}
 
 
 def _verificador_numerico(state: ExtractionState) -> dict:
-    cells = state["cells"]
+    cells = [dict(c) for c in state.get("raw_cells", [])]
     flags = verificar_consistencia(cells)
     alertas = list(state.get("alertas", []))
 
@@ -150,22 +151,33 @@ def _verificador_numerico(state: ExtractionState) -> dict:
         for cell in cells:
             if cell.get("value_type") in ("number", "integer") or cell.get("block") == "estatisticas":
                 cell["needs_human_confirmation"] = True
+                cell_flags = list(cell.get("flags", []))
                 for f in flags:
-                    if cell["field"] in f:
-                        cell.setdefault("flags", []).append(f)
+                    if cell["field"] in f and f not in cell_flags:
+                        cell_flags.append(f)
+                cell["flags"] = cell_flags
 
     return {"cells": cells, "alertas": alertas}
 
 
 def _auditor_citacao(state: ExtractionState) -> dict:
-    cells = state["cells"]
+    cells = [dict(c) for c in state.get("cells", [])]
     sections = state["document"].get("sections", [])
     alertas = list(state.get("alertas", []))
     removed = 0
+    missing_citation = 0
 
     for cell in cells:
-        evidence_text = cell.get("evidence_text", "")
+        evidence_text = cell.get("evidence_text") or ""
         if not evidence_text:
+            if cell.get("value") is not None:
+                cell["confidence"] = "low"
+                cell["needs_human_confirmation"] = True
+                cell_flags = list(cell.get("flags", []))
+                if "sem citação literal" not in cell_flags:
+                    cell_flags.append("sem citação literal")
+                cell["flags"] = cell_flags
+                missing_citation += 1
             continue
         loc = localizar_trecho_em_documento(sections, evidence_text)
         if loc.get("encontrado") and loc.get("parcial"):
@@ -173,18 +185,24 @@ def _auditor_citacao(state: ExtractionState) -> dict:
             cell["start_offset"] = None
             cell["end_offset"] = None
             cell["needs_human_confirmation"] = True
-            flags = cell.setdefault("flags", [])
-            if "casamento parcial" not in flags:
-                flags.append("casamento parcial")
+            cell_flags = list(cell.get("flags", []))
+            if "casamento parcial" not in cell_flags:
+                cell_flags.append("casamento parcial")
+            cell["flags"] = cell_flags
             continue
         if not loc.get("encontrado"):
             cell["value"] = None
             cell["confidence"] = "low"
-            cell.setdefault("flags", []).append("citação não verificada")
+            cell_flags = list(cell.get("flags", []))
+            if "citação não verificada" not in cell_flags:
+                cell_flags.append("citação não verificada")
+            cell["flags"] = cell_flags
             removed += 1
 
     if removed:
         alertas.append(f"Auditor invalidou {removed} célula(s) com citação não verificável")
+    if missing_citation:
+        alertas.append(f"{missing_citation} célula(s) extraída(s) sem citação literal")
 
     schema = carregar_schema(state.get("schema"))
     consistency_flags = verificar_consistencia(cells)
@@ -208,7 +226,7 @@ def _auditor_citacao(state: ExtractionState) -> dict:
     return {
         "resultado": resultado.model_dump(),
         "alertas": alertas,
-        "degradado": bool(consistency_flags) or removed > 0,
+        "degradado": bool(consistency_flags) or removed > 0 or missing_citation > 0,
     }
 
 
@@ -240,6 +258,7 @@ def extract_data(
         "document": document,
         "record": record,
         "schema": schema_obj.model_dump() if schema else None,
+        "raw_cells": [],
         "cells": [],
         "resultado": None,
         "degradado": False,

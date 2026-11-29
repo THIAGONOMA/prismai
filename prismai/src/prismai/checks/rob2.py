@@ -67,36 +67,65 @@ ROB2_DOMAINS: list[dict] = [
 ]
 
 
+# RoB 2 signalling questions where "Y"/"PY" indicates potential risk of bias
+# (reverse-coded relative to questions where "Y"/"PY" indicates low risk).
+_RISK_ON_YES: frozenset[str] = frozenset({
+    "1.3",
+    "2.1", "2.2", "2.3", "2.4", "2.7",
+    "3.3", "3.4",
+    "4.1", "4.2", "4.3", "4.4", "4.5",
+    "5.2", "5.3",
+})
+
+
 def julgar_dominio(domain_id: str, answers: list[dict]) -> str:
-    """Map signalling question answers to domain judgment.
+    """Map signalling question answers to domain judgment respecting RoB 2 polarity.
 
-    NI (No Information) never produces 'low' — minimum is some_concerns.
+    NI (No Information) or empty answers never produce 'low' — minimum is some_concerns.
     """
-    answer_set = {a.get("answer", "NI") for a in answers}
-
-    has_ni = "NI" in answer_set
-
-    if any(a in answer_set for a in ("N", "PN")):
-        if domain_id in ("D1", "D3"):
-            if "N" in answer_set:
-                return "high"
-            return "some_concerns"
-        return "high" if "N" in answer_set else "some_concerns"
-
-    if has_ni:
+    if not answers:
         return "some_concerns"
 
-    if answer_set <= {"Y", "PY"}:
-        return "low"
+    has_high_signal = False
+    has_concern_signal = False
 
-    return "some_concerns"
+    for item in answers:
+        qid = str(item.get("question_id", ""))
+        ans = item.get("answer", "NI")
+
+        if ans == "NI":
+            has_concern_signal = True
+            continue
+
+        if qid in _RISK_ON_YES:
+            if ans == "Y":
+                has_high_signal = True
+            elif ans == "PY":
+                has_concern_signal = True
+            elif ans not in ("N", "PN"):
+                has_concern_signal = True
+        else:
+            if ans == "N":
+                has_high_signal = True
+            elif ans == "PN":
+                has_concern_signal = True
+            elif ans not in ("Y", "PY"):
+                has_concern_signal = True
+
+    if has_high_signal:
+        return "high"
+    if has_concern_signal:
+        return "some_concerns"
+    return "low"
 
 
 def julgar_geral(domain_judgments: list[str]) -> str:
     """Combine domain judgments into overall RoB judgment.
 
-    low if all low; high if any high or 3+ some_concerns; else some_concerns.
+    low if non-empty and all low; high if any high or 3+ some_concerns; else some_concerns.
     """
+    if not domain_judgments:
+        return "some_concerns"
     if all(j == "low" for j in domain_judgments):
         return "low"
     n_high = sum(1 for j in domain_judgments if j == "high")

@@ -36,28 +36,28 @@ export interface ForestData {
   studies: {
     label: string;
     yi: number;
-    ci_low: number;
-    ci_high: number;
-    weight: number;
+    ci_low: number | null;
+    ci_high: number | null;
+    weight: number | null;
     incluido: boolean;
   }[];
-  pooled: { yi: number; ci_low: number; ci_high: number };
+  pooled: { yi: number | null; ci_low: number | null; ci_high: number | null };
   measure: string;
   model: string;
-  i2: number;
-  tau2: number;
+  i2: number | null;
+  tau2: number | null;
 }
 
 export interface FunnelData {
   points: { yi: number; se: number }[];
-  pooled: number;
+  pooled: number | null;
 }
 
 export const synthesisApi = {
   setConfig: (reviewId: string, config: Record<string, unknown>) =>
-    apiFetch(`/v1/reviews/${reviewId}/synthesis/config`, { method: "POST", json: { config } }),
+    apiFetch(`/v1/reviews/${reviewId}/synthesis-config`, { method: "POST", json: { config } }),
   getConfig: (reviewId: string) =>
-    apiFetch<Record<string, unknown>>(`/v1/reviews/${reviewId}/synthesis/config`),
+    apiFetch<Record<string, unknown>>(`/v1/reviews/${reviewId}/synthesis-config`),
   run: (reviewId: string, model = "gpt-4o-mini") =>
     apiFetch<{ job_id: string; status: string }>(`/v1/reviews/${reviewId}/synthesis/run`, { method: "POST", json: { model } }),
   list: (reviewId: string) =>

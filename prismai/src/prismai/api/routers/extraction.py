@@ -80,6 +80,10 @@ async def run_extraction(
                     {
                         "field": c.field, "block": c.block, "value": c.value,
                         "value_type": c.value_type,
+                        "page": c.evidence.page if c.evidence else None,
+                        "start_offset": c.evidence.start if c.evidence else None,
+                        "end_offset": c.evidence.end if c.evidence else None,
+                        "evidence_text": c.evidence.text if c.evidence else None,
                         "confidence": c.confidence,
                         "needs_human_confirmation": c.needs_human_confirmation,
                         "flags": c.flags,

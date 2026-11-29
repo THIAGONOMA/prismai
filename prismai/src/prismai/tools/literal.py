@@ -1,9 +1,14 @@
 from prismai.text.normalize import normalizar
 
 
+_MIN_QUERY_LEN = 3
+
+
 def localizar_trecho_literal(documento: str, consulta: str, janela: int = 15) -> dict:
     doc_norm = normalizar(documento)
-    con_norm = normalizar(consulta)
+    con_norm = normalizar(consulta).strip()
+    if len(con_norm) < _MIN_QUERY_LEN:
+        return {"encontrado": False, "trecho": "", "motivo": "Consulta vazia ou curta demais.", "parcial": False}
     if con_norm in doc_norm:
         pos = doc_norm.index(con_norm)
         palavras = documento.split()
@@ -46,7 +51,14 @@ def localizar_trecho_em_documento(
 
     Each section dict has keys: title, page, start, text.
     """
-    con_norm = normalizar(consulta)
+    con_norm = normalizar(consulta).strip()
+    if len(con_norm) < _MIN_QUERY_LEN:
+        return {
+            "encontrado": False,
+            "trecho": "",
+            "motivo": "Consulta vazia ou curta demais.",
+            "parcial": False,
+        }
 
     for sec in sections:
         sec_text = sec.get("text", "")

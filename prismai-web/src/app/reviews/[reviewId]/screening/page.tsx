@@ -3,26 +3,29 @@
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { screeningApi, type Decision, type Conflict } from "@/lib/api/screening";
-import { useJobStream } from "@/hooks/useJobStream";
+import { useReviewJob } from "@/hooks/useReviewJob";
 import { useFlow } from "@/hooks/useFlow";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Progress } from "@/components/ui/Progress";
 import { SCREENING_DECISION, CONFIDENCE, lookupVocab } from "@/lib/vocab";
-import { useState } from "react";
 
 export default function ScreeningPage() {
   const { reviewId } = useParams() as { reviewId: string };
   const qc = useQueryClient();
   const { invalidate } = useFlow(reviewId);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const { progress, total, done } = useJobStream(jobId);
+  const job = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["decisions", reviewId] });
+    qc.invalidateQueries({ queryKey: ["conflicts", reviewId] });
+    qc.invalidateQueries({ queryKey: ["agreement", reviewId] });
+    invalidate();
+  });
 
   const { data: decisions } = useQuery({
     queryKey: ["decisions", reviewId],
     queryFn: () => screeningApi.decisions(reviewId),
-    refetchInterval: jobId && !done ? 5000 : false,
+    refetchInterval: job.isRunning ? 5000 : false,
   });
   const { data: conflicts } = useQuery({
     queryKey: ["conflicts", reviewId],
@@ -35,16 +38,8 @@ export default function ScreeningPage() {
 
   const run = useMutation({
     mutationFn: () => screeningApi.run(reviewId),
-    onSuccess: (r) => setJobId(r.job_id),
+    onSuccess: (r) => job.startJob(r.job_id),
   });
-
-  if (done && jobId) {
-    qc.invalidateQueries({ queryKey: ["decisions", reviewId] });
-    qc.invalidateQueries({ queryKey: ["conflicts", reviewId] });
-    qc.invalidateQueries({ queryKey: ["agreement", reviewId] });
-    invalidate();
-    setJobId(null);
-  }
 
   const resolve = useMutation({
     mutationFn: ({ rid, decision }: { rid: string; decision: string }) =>
@@ -52,6 +47,8 @@ export default function ScreeningPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["conflicts", reviewId] });
       qc.invalidateQueries({ queryKey: ["agreement", reviewId] });
+      qc.invalidateQueries({ queryKey: ["decisions", reviewId] });
+      invalidate();
     },
   });
 
@@ -61,15 +58,15 @@ export default function ScreeningPage() {
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold">Triagem</h2>
-        <Button onClick={() => run.mutate()} loading={run.isPending || (!!jobId && !done)}>
-          {jobId && !done ? "Triando…" : "Iniciar triagem"}
+        <Button onClick={() => run.mutate()} loading={run.isPending || job.isRunning}>
+          {job.isRunning ? "Triando…" : "Iniciar triagem"}
         </Button>
       </div>
 
-      {jobId && !done && (
+      {job.isRunning && (
         <Card>
-          <p className="text-xs text-zinc-500 mb-2">Progresso: {progress}/{total}</p>
-          <Progress value={progress} max={total} />
+          <p className="text-xs text-zinc-500 mb-2">Progresso: {job.progress}/{job.total}</p>
+          <Progress value={job.progress} max={job.total} />
         </Card>
       )}
 
@@ -129,18 +126,27 @@ export default function ScreeningPage() {
                 </tr>
               </thead>
               <tbody>
-                {decisions.map((d: Decision) => {
-                  const dec = lookupVocab(SCREENING_DECISION, d.decision, { label: d.decision, color: "text-zinc-500" });
-                  const conf = lookupVocab(CONFIDENCE, d.confidence, { label: d.confidence, color: "text-zinc-500" });
+                {decisions.map((d: Decision, i: number) => {
+                  const dec = lookupVocab(SCREENING_DECISION, d.decision, { label: d.decision, color: "text-zinc-500" }) as {
+                    label: string;
+                    color: string;
+                    bg?: string;
+                    border?: string;
+                  };
+                  const conf = lookupVocab(CONFIDENCE, d.confidence, { label: d.confidence, color: "text-zinc-500" }) as {
+                    label: string;
+                    color: string;
+                  };
+                  const badgeCls = [dec.bg, dec.border, dec.color].filter(Boolean).join(" ");
                   return (
-                    <tr key={d.registro_id} className="border-b border-zinc-100 dark:border-zinc-800">
+                    <tr key={`${d.registro_id}-${d.screener ?? "primary"}-${i}`} className="border-b border-zinc-100 dark:border-zinc-800">
                       <td className="py-1.5 px-2 font-mono">{d.registro_id.slice(0, 16)}</td>
                       <td className="py-1.5 px-2">
-                        <Badge className={(dec as { bg?: string; border?: string }).bg + " " + (dec as { border?: string }).border + " " + (dec as { color: string }).color}>
-                          {(dec as { label: string }).label}
+                        <Badge className={badgeCls}>
+                          {dec.label}
                         </Badge>
                       </td>
-                      <td className={`py-1.5 px-2 ${(conf as { color: string }).color}`}>{(conf as { label: string }).label}</td>
+                      <td className={`py-1.5 px-2 ${conf.color}`}>{conf.label}</td>
                       <td className="py-1.5 px-2 text-zinc-500">{d.reasons.join("; ")}</td>
                     </tr>
                   );

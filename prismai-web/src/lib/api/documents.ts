@@ -11,6 +11,7 @@ export interface Document {
 }
 
 export interface EligibilityDecision {
+  record_id?: string | null;
   document_id?: string | null;
   decision: string;
   exclusion_reason?: string | null;
@@ -33,5 +34,5 @@ export const documentsApi = {
   runEligibility: (reviewId: string, model = "gpt-4o-mini") =>
     apiFetch<{ job_id: string; status: string }>(`/v1/reviews/${reviewId}/eligibility/run`, { method: "POST", json: { model } }),
   eligibilityDecisions: (reviewId: string) =>
-    apiFetch<EligibilityDecision[]>(`/v1/reviews/${reviewId}/eligibility/decisions`),
+    apiFetch<EligibilityDecision[]>(`/v1/reviews/${reviewId}/eligibility`),
 };

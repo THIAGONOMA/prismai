@@ -84,3 +84,28 @@ def test_mixed_ni_and_y_is_some_concerns():
     answers = [{"answer": "Y"}, {"answer": "PY"}, {"answer": "NI"}]
     result = julgar_dominio("D5", answers)
     assert result == "some_concerns"
+
+
+def test_empty_answers_never_low():
+    assert julgar_dominio("D1", []) == "some_concerns"
+    assert julgar_geral([]) == "some_concerns"
+
+
+def test_reverse_coded_signalling_questions_polarity():
+    # D1: 1.1=Y, 1.2=Y, 1.3=N (no baseline problem) -> low risk
+    assert julgar_dominio("D1", [
+        {"question_id": "1.1", "answer": "Y"},
+        {"question_id": "1.2", "answer": "Y"},
+        {"question_id": "1.3", "answer": "N"},
+    ]) == "low"
+    # D1: 1.3=Y (baseline problem present) -> high risk
+    assert julgar_dominio("D1", [
+        {"question_id": "1.1", "answer": "Y"},
+        {"question_id": "1.2", "answer": "Y"},
+        {"question_id": "1.3", "answer": "Y"},
+    ]) == "high"
+    # D4: 4.1=N (method NOT inappropriate) -> low risk
+    assert julgar_dominio("D4", [
+        {"question_id": "4.1", "answer": "N"},
+        {"question_id": "4.2", "answer": "N"},
+    ]) == "low"

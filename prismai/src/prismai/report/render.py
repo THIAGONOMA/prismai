@@ -41,22 +41,26 @@ def render_markdown(report: dict, flow: PrismaFlowCounts, checklist: dict) -> st
 
 
 def render_html(report: dict, flow: PrismaFlowCounts, checklist: dict) -> str:
-    md = render_markdown(report, flow, checklist)
-    try:
-        from jinja2 import Template
-    except ImportError:
-        return f"<html><body><pre>{md}</pre></body></html>"
+    import html as _html
 
-    template = Template("""<!DOCTYPE html>
+    md = render_markdown(report, flow, checklist)
+    escaped_md = _html.escape(md)
+    try:
+        from jinja2 import Environment
+    except ImportError:
+        return f"<html><body><pre>{escaped_md}</pre></body></html>"
+
+    env = Environment(autoescape=True)
+    template = env.from_string("""<!DOCTYPE html>
 <html lang="pt-BR">
 <head><meta charset="utf-8"><title>Relatório PRISMA 2020</title>
 <style>body{font-family:system-ui,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6;color:#1e293b}
-h1,h2{color:#0f172a}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:0.5rem}
+h1,h2{color:#0f172a}pre{white-space:pre-wrap;font-family:inherit}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:0.5rem}
 .warn{background:#fef3c7;border:1px solid #f59e0b;padding:0.5rem;border-radius:4px}</style></head>
-<body>{{ content }}</body></html>""")
+<body><pre>{{ content }}</pre></body></html>""")
 
-    html_body = md.replace("\n", "<br>\n")
-    return template.render(content=html_body)
+    return template.render(content=md)
 
 
 def render_docx(report: dict, flow: PrismaFlowCounts, checklist: dict, path: str) -> str:

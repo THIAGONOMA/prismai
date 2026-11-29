@@ -123,6 +123,7 @@ class FulltextFetchResponse(BaseModel):
 
 
 class EligibilityDecisionResponse(BaseModel):
+    record_id: str | None = None
     document_id: str | None = None
     decision: str
     exclusion_reason: str | None = None

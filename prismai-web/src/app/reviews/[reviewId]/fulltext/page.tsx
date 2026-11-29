@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { documentsApi, type Document, type EligibilityDecision } from "@/lib/api/documents";
-import { useJobStream } from "@/hooks/useJobStream";
+import { useReviewJob } from "@/hooks/useReviewJob";
 import { useFlow } from "@/hooks/useFlow";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -16,15 +16,19 @@ export default function FulltextPage() {
   const { reviewId } = useParams() as { reviewId: string };
   const qc = useQueryClient();
   const { invalidate } = useFlow(reviewId);
-  const [fetchJobId, setFetchJobId] = useState<string | null>(null);
-  const [eligJobId, setEligJobId] = useState<string | null>(null);
-  const fetchStream = useJobStream(fetchJobId);
-  const eligStream = useJobStream(eligJobId);
+  const fetchJob = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["documents", reviewId] });
+    invalidate();
+  });
+  const eligJob = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["eligibility", reviewId] });
+    invalidate();
+  });
 
   const { data: docs } = useQuery({
     queryKey: ["documents", reviewId],
     queryFn: () => documentsApi.list(reviewId),
-    refetchInterval: (fetchJobId && !fetchStream.done) ? 5000 : false,
+    refetchInterval: fetchJob.isRunning ? 5000 : false,
   });
   const { data: eligDecisions } = useQuery({
     queryKey: ["eligibility", reviewId],
@@ -33,29 +37,21 @@ export default function FulltextPage() {
 
   const fetchFt = useMutation({
     mutationFn: () => documentsApi.fetchFulltext(reviewId),
-    onSuccess: (r) => setFetchJobId(r.job_id),
+    onSuccess: (r) => fetchJob.startJob(r.job_id),
   });
   const runElig = useMutation({
     mutationFn: () => documentsApi.runEligibility(reviewId),
-    onSuccess: (r) => setEligJobId(r.job_id),
+    onSuccess: (r) => eligJob.startJob(r.job_id),
   });
-
-  if (fetchStream.done && fetchJobId) {
-    qc.invalidateQueries({ queryKey: ["documents", reviewId] });
-    invalidate();
-    setFetchJobId(null);
-  }
-  if (eligStream.done && eligJobId) {
-    qc.invalidateQueries({ queryKey: ["eligibility", reviewId] });
-    invalidate();
-    setEligJobId(null);
-  }
 
   const [uploadRecordId, setUploadRecordId] = useState("");
   const uploadRef = useRef<HTMLInputElement>(null);
   const upload = useMutation({
-    mutationFn: (file: File) => documentsApi.upload(reviewId, uploadRecordId, file),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["documents", reviewId] }),
+    mutationFn: (file: File) => documentsApi.upload(reviewId, uploadRecordId.trim(), file),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["documents", reviewId] });
+      invalidate();
+    },
   });
 
   return (
@@ -63,25 +59,25 @@ export default function FulltextPage() {
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold">Full-text & Elegibilidade</h2>
         <div className="flex gap-2">
-          <Button onClick={() => fetchFt.mutate()} loading={fetchFt.isPending || (!!fetchJobId && !fetchStream.done)}>
+          <Button onClick={() => fetchFt.mutate()} loading={fetchFt.isPending || fetchJob.isRunning}>
             Buscar full-text
           </Button>
-          <Button variant="secondary" onClick={() => runElig.mutate()} loading={runElig.isPending || (!!eligJobId && !eligStream.done)}>
+          <Button variant="secondary" onClick={() => runElig.mutate()} loading={runElig.isPending || eligJob.isRunning}>
             Avaliar elegibilidade
           </Button>
         </div>
       </div>
 
-      {fetchJobId && !fetchStream.done && (
+      {fetchJob.isRunning && (
         <Card>
-          <p className="text-xs text-zinc-500 mb-2">Buscando full-text: {fetchStream.progress}/{fetchStream.total}</p>
-          <Progress value={fetchStream.progress} max={fetchStream.total} />
+          <p className="text-xs text-zinc-500 mb-2">Buscando full-text: {fetchJob.progress}/{fetchJob.total}</p>
+          <Progress value={fetchJob.progress} max={fetchJob.total} />
         </Card>
       )}
-      {eligJobId && !eligStream.done && (
+      {eligJob.isRunning && (
         <Card>
-          <p className="text-xs text-zinc-500 mb-2">Elegibilidade: {eligStream.progress}/{eligStream.total}</p>
-          <Progress value={eligStream.progress} max={eligStream.total} />
+          <p className="text-xs text-zinc-500 mb-2">Elegibilidade: {eligJob.progress}/{eligJob.total}</p>
+          <Progress value={eligJob.progress} max={eligJob.total} />
         </Card>
       )}
 
@@ -97,7 +93,8 @@ export default function FulltextPage() {
           <input ref={uploadRef} type="file" accept=".pdf" className="text-sm" />
           <Button
             variant="secondary"
-            onClick={() => { if (uploadRef.current?.files?.[0]) upload.mutate(uploadRef.current.files[0]); }}
+            disabled={!uploadRecordId.trim()}
+            onClick={() => { if (uploadRecordId.trim() && uploadRef.current?.files?.[0]) upload.mutate(uploadRef.current.files[0]); }}
             loading={upload.isPending}
           >
             Upload
@@ -158,7 +155,7 @@ export default function FulltextPage() {
               <tbody>
                 {eligDecisions.map((d: EligibilityDecision, i: number) => (
                   <tr key={i} className="border-b border-zinc-100 dark:border-zinc-800">
-                    <td className="py-1.5 px-2 font-mono">{d.document_id?.slice(0, 16) ?? "—"}</td>
+                    <td className="py-1.5 px-2 font-mono">{(d.record_id ?? d.document_id)?.slice(0, 16) ?? "—"}</td>
                     <td className="py-1.5 px-2">{d.decision}</td>
                     <td className="py-1.5 px-2 text-zinc-500">{d.exclusion_reason ?? "—"}</td>
                     <td className="py-1.5 px-2">{d.confidence}</td>

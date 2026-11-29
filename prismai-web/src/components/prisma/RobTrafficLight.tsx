@@ -7,19 +7,20 @@ interface Props {
   assessments: RobAssessment[];
 }
 
-const DOMAINS = [
-  "randomization",
-  "deviations",
-  "missing_data",
-  "measurement",
-  "selection",
-];
+const DOMAINS = ["D1", "D2", "D3", "D4", "D5"];
 const DOMAIN_LABELS: Record<string, string> = {
-  randomization: "D1",
-  deviations: "D2",
-  missing_data: "D3",
-  measurement: "D4",
-  selection: "D5",
+  D1: "D1",
+  D2: "D2",
+  D3: "D3",
+  D4: "D4",
+  D5: "D5",
+};
+const DOMAIN_TITLES: Record<string, string> = {
+  D1: "Randomização",
+  D2: "Desvios da intervenção",
+  D3: "Dados ausentes",
+  D4: "Mensuração do desfecho",
+  D5: "Seleção do relato",
 };
 
 function judgmentColor(j: string) {
@@ -37,7 +38,9 @@ export function RobTrafficLight({ assessments }: Props) {
           <tr className="border-b border-zinc-200 dark:border-zinc-700">
             <th className="text-left py-2 px-2 font-medium text-zinc-500">Estudo</th>
             {DOMAINS.map((d) => (
-              <th key={d} className="text-center py-2 px-1 font-medium text-zinc-500">{DOMAIN_LABELS[d] ?? d}</th>
+              <th key={d} title={DOMAIN_TITLES[d]} className="text-center py-2 px-1 font-medium text-zinc-500">
+                {DOMAIN_LABELS[d] ?? d}
+              </th>
             ))}
             <th className="text-center py-2 px-2 font-medium text-zinc-500">Geral</th>
           </tr>

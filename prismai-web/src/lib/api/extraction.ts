@@ -43,7 +43,7 @@ export const extractionApi = {
   get: (reviewId: string, recordId: string) =>
     apiFetch<Extraction>(`/v1/reviews/${reviewId}/extraction/${recordId}`),
   list: (reviewId: string) =>
-    apiFetch<Extraction[]>(`/v1/reviews/${reviewId}/extractions`),
+    apiFetch<Extraction[]>(`/v1/reviews/${reviewId}/extraction`),
   robRun: (reviewId: string, model = "gpt-4o-mini") =>
     apiFetch<{ job_id: string; status: string }>(`/v1/reviews/${reviewId}/rob/run`, { method: "POST", json: { model } }),
   robList: (reviewId: string) =>

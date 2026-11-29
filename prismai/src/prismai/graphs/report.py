@@ -21,43 +21,56 @@ def _load_skill(name: str) -> str:
     return (_SKILLS_DIR / name).read_text(encoding="utf-8")
 
 
+_REPORT_CONSTANTS: frozenset[float] = frozenset({2.0, 95.0, 2020.0})
+
+
 def _extrair_numeros(text: str) -> list[float]:
-    """Extract all numbers from text."""
-    raw = re.findall(r"\b\d+(?:\.\d+)?\b", text)
+    """Extract all numbers (including negative values) from text."""
+    raw = re.findall(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?\b", text)
     return [float(x) for x in raw]
 
 
+def _add_numeric_variants(nums: set[float], value: int | float) -> None:
+    if isinstance(value, bool):
+        return
+    f = float(value)
+    nums.add(f)
+    nums.add(round(f, 1))
+    nums.add(round(f, 2))
+    nums.add(round(f, 3))
+
+
 def _numeros_validos(dossie: dict, flow: PrismaFlowCounts) -> set[float]:
-    """Build set of all valid numbers from the dossie and flow counts."""
-    nums: set[float] = set()
+    """Build set of all valid numbers (including rounded variants & PRISMA/CI constants)."""
+    nums: set[float] = set(_REPORT_CONSTANTS)
     fc = flow.model_dump()
     for v in fc.values():
         if isinstance(v, (int, float)):
-            nums.add(float(v))
+            _add_numeric_variants(nums, v)
         elif isinstance(v, dict):
             for vv in v.values():
                 if isinstance(vv, (int, float)):
-                    nums.add(float(vv))
+                    _add_numeric_variants(nums, vv)
 
     for syn in dossie.get("syntheses", []):
-        for k, v in syn.items():
+        for v in syn.values():
             if isinstance(v, (int, float)):
-                nums.add(float(v))
+                _add_numeric_variants(nums, v)
 
     for g in dossie.get("grade", []):
-        for k, v in g.items():
+        for v in g.values():
             if isinstance(v, (int, float)):
-                nums.add(float(v))
+                _add_numeric_variants(nums, v)
 
     for run in dossie.get("import_runs", []):
-        for k, v in run.items():
+        for v in run.values():
             if isinstance(v, (int, float)):
-                nums.add(float(v))
+                _add_numeric_variants(nums, v)
 
-    nums.add(float(len(dossie.get("records", []))))
-    nums.add(float(len(dossie.get("eligibility", []))))
-    nums.add(float(len(dossie.get("extractions", []))))
-    nums.add(float(len(dossie.get("rob", []))))
+    _add_numeric_variants(nums, len(dossie.get("records", [])))
+    _add_numeric_variants(nums, len(dossie.get("eligibility", [])))
+    _add_numeric_variants(nums, len(dossie.get("extractions", [])))
+    _add_numeric_variants(nums, len(dossie.get("rob", [])))
 
     return nums
 
@@ -93,10 +106,14 @@ def _build_skeleton(key: str, dossie: dict, flow: PrismaFlowCounts, checklist: C
             i2 = syn.get("i2")
             k = syn.get("k_studies", 0)
             ok = syn.get("outcome_key", "")
-            if pe is not None:
-                lines.append(f"Desfecho {ok}: efeito agrupado = {pe:.2f} (IC 95%: {ci_l:.2f}–{ci_h:.2f}), "
-                             f"k = {k}, I² = {i2:.1f}%." if i2 is not None else
-                             f"Desfecho {ok}: efeito agrupado = {pe:.2f} (IC 95%: {ci_l:.2f}–{ci_h:.2f}), k = {k}.")
+            if pe is not None and ci_l is not None and ci_h is not None:
+                lines.append(
+                    f"Desfecho {ok}: efeito agrupado = {pe:.2f} (IC 95%: {ci_l:.2f}–{ci_h:.2f}), "
+                    f"k = {k}, I² = {i2:.1f}%." if i2 is not None else
+                    f"Desfecho {ok}: efeito agrupado = {pe:.2f} (IC 95%: {ci_l:.2f}–{ci_h:.2f}), k = {k}."
+                )
+            elif pe is not None:
+                lines.append(f"Desfecho {ok}: efeito agrupado = {pe:.2f}, k = {k}.")
         for g in dossie.get("grade", []):
             lines.append(f"Certeza ({g.get('outcome_key', '')}): {g.get('final_certainty', '')}.")
         return "\n".join(lines)
@@ -128,20 +145,28 @@ def _redigir_secao(key: str, dossie: dict, flow: PrismaFlowCounts,
     return ReportSection(key=key, titulo=titulo, corpo=corpo, numeros_citados=numeros_citados)
 
 
+def _is_valid_number(num: float, valid_numbers: set[float]) -> bool:
+    return any(abs(num - v) < 1e-2 for v in valid_numbers)
+
+
 def _auditor_numerico(section: ReportSection, valid_numbers: set[float]) -> ReportSection:
     """Check all numbers in the section against valid set. Flag and remove invented ones."""
     flags: list[str] = []
     corpo = section.corpo
+    kept: list[float] = []
     for num in section.numeros_citados:
-        if num not in valid_numbers:
-            flags.append(f"Número {num} não encontrado nos dados — removido")
-            pattern = re.compile(r"\b" + re.escape(str(int(num) if num == int(num) else num)) + r"\b")
-            corpo = pattern.sub("[REMOVIDO]", corpo, count=1)
+        if _is_valid_number(num, valid_numbers):
+            kept.append(num)
+            continue
+        flags.append(f"Número {num} não encontrado nos dados — removido")
+        num_str = str(int(num) if num == int(num) else num)
+        pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(num_str) + r"\b")
+        corpo = pattern.sub("[REMOVIDO]", corpo, count=1)
     return ReportSection(
         key=section.key,
         titulo=section.titulo,
         corpo=corpo,
-        numeros_citados=[n for n in section.numeros_citados if n in valid_numbers],
+        numeros_citados=kept,
         flags=flags,
     )
 

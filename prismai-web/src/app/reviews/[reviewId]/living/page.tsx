@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { livingApi, type LivingUpdate } from "@/lib/api/living";
-import { useJobStream } from "@/hooks/useJobStream";
+import { useReviewJob } from "@/hooks/useReviewJob";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -15,8 +15,10 @@ import { useState } from "react";
 export default function LivingPage() {
   const { reviewId } = useParams() as { reviewId: string };
   const qc = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  const stream = useJobStream(jobId);
+  const job = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["living-status", reviewId] });
+    qc.invalidateQueries({ queryKey: ["living-updates", reviewId] });
+  });
   const [cron, setCron] = useState("0 3 * * 1");
 
   const { data: status } = useQuery({
@@ -38,14 +40,8 @@ export default function LivingPage() {
   });
   const runNow = useMutation({
     mutationFn: () => livingApi.run(reviewId),
-    onSuccess: (r) => setJobId(r.job_id),
+    onSuccess: (r) => job.startJob(r.job_id),
   });
-
-  if (stream.done && jobId) {
-    qc.invalidateQueries({ queryKey: ["living-status", reviewId] });
-    qc.invalidateQueries({ queryKey: ["living-updates", reviewId] });
-    setJobId(null);
-  }
 
   const isEnabled = status?.enabled ?? false;
 
@@ -57,14 +53,14 @@ export default function LivingPage() {
           <Button
             variant="secondary"
             onClick={() => runNow.mutate()}
-            loading={runNow.isPending || (!!jobId && !stream.done)}
+            loading={runNow.isPending || job.isRunning}
           >
             Executar agora
           </Button>
         </div>
       </div>
 
-      {jobId && !stream.done && (
+      {job.isRunning && (
         <Card>
           <p className="text-xs text-zinc-500 mb-2">Atualização em andamento…</p>
           <Progress value={0} max={0} indeterminate />

@@ -14,7 +14,7 @@ from langgraph.types import Send
 
 from prismai.checks.rob2 import ROB2_DOMAINS, julgar_dominio, julgar_geral
 from prismai.core.envelope import Resposta
-from prismai.core.models import DomainJudgment, RobResult, SignallingAnswer
+from prismai.core.models import DomainJudgment, EvidenceSpanRef, RobResult, SignallingAnswer
 from prismai.tools.chunk_retrieval import buscar_secoes_relevantes
 from prismai.tools.literal import localizar_trecho_em_documento
 
@@ -22,7 +22,8 @@ from prismai.tools.literal import localizar_trecho_em_documento
 class RobState(TypedDict):
     document: dict
     record: dict
-    domain_results: Annotated[list, operator.add]
+    raw_domain_results: Annotated[list, operator.add]
+    domain_results: list
     resultado: dict | None
     degradado: bool
     alertas: list
@@ -114,11 +115,11 @@ def _avaliar_dominio(state: DomainState) -> dict:
             "answers": answers,
         }
 
-        return {"domain_results": [domain_result], "traces": [trace]}
+        return {"raw_domain_results": [domain_result], "traces": [trace]}
     except Exception as e:
         trace["erro"] = str(e)
         return {
-            "domain_results": [{
+            "raw_domain_results": [{
                 "domain_id": domain["id"],
                 "domain_name": domain["name"],
                 "answers": [{"question_id": q["id"], "answer": "NI", "reasoning": str(e)} for q in domain["questions"]],
@@ -128,7 +129,7 @@ def _avaliar_dominio(state: DomainState) -> dict:
 
 
 def _julgamento(state: RobState) -> dict:
-    domain_results = state["domain_results"]
+    domain_results = state.get("raw_domain_results", [])
     judged = []
     judgments = []
 
@@ -200,6 +201,7 @@ def assess_rob(
     s0: RobState = {
         "document": document,
         "record": record,
+        "raw_domain_results": [],
         "domain_results": [],
         "resultado": None,
         "degradado": False,
@@ -224,10 +226,12 @@ def assess_rob(
     for d in resultado_dict.get("domains", []):
         answers = []
         for a in d.get("answers", []):
+            ev_ref = a.get("evidence_ref")
             sa_kwargs: dict = {
                 "question_id": a.get("question_id", ""),
                 "answer": a.get("answer", "NI"),
                 "reasoning": a.get("reasoning", ""),
+                "evidence": EvidenceSpanRef(**ev_ref) if isinstance(ev_ref, dict) else None,
             }
             answers.append(SignallingAnswer(**sa_kwargs))
         domains.append(DomainJudgment(

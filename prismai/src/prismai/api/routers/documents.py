@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import shutil
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
@@ -129,12 +127,26 @@ async def upload_document(
     if not review:
         raise HTTPException(404, f"Review '{review_id}' not found")
 
-    dest_dir = Path(settings.pdf_storage_path) / review_id
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{record_id}.pdf"
+    from prismai.connectors.pdf_fetcher import MAX_PDF_BYTES, safe_storage_path
 
-    with open(dest, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+    try:
+        dest = safe_storage_path(settings.pdf_storage_path, review_id, record_id)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid review_id or record_id") from exc
+
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(1024 * 1024):
+        total += len(chunk)
+        if total > MAX_PDF_BYTES:
+            raise HTTPException(413, f"PDF excede o limite de {MAX_PDF_BYTES // (1024 * 1024)} MB")
+        chunks.append(chunk)
+    payload = b"".join(chunks)
+    if not payload.startswith(b"%PDF-"):
+        raise HTTPException(400, "Arquivo enviado não é um PDF válido")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(dest.write_bytes, payload)
 
     doc_data = {
         "record_id": record_id,

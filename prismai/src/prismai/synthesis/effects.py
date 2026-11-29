@@ -67,6 +67,10 @@ def _md(cells: dict) -> dict:
         "media_intervencao", "dp_intervencao", "media_controle", "dp_controle",
     )
     n1, n2 = int(n1), int(n2)
+    if n1 <= 0 or n2 <= 0:
+        raise ValueError("n_intervencao e n_controle devem ser > 0")
+    if sd1 < 0 or sd2 < 0:
+        raise ValueError("Desvio padrão não pode ser negativo")
     yi = m1 - m2
     vi = sd1**2 / n1 + sd2**2 / n2
     se = math.sqrt(vi)
@@ -82,6 +86,10 @@ def _rr(cells: dict) -> dict:
         cells, "eventos_intervencao", "n_intervencao", "eventos_controle", "n_controle",
     )
     e1, n1, e2, n2 = int(e1), int(n1), int(e2), int(n2)
+    if n1 <= 0 or n2 <= 0:
+        raise ValueError("n_intervencao e n_controle devem ser > 0")
+    if e1 < 0 or e2 < 0 or e1 > n1 or e2 > n2:
+        raise ValueError("Eventos devem estar entre 0 e n do braço")
     cc = 0.0
     if e1 == 0 or e2 == 0 or e1 == n1 or e2 == n2:
         cc = 0.5
@@ -89,7 +97,7 @@ def _rr(cells: dict) -> dict:
     rr = (e1c / n1c) / (e2c / n2c)
     yi = math.log(rr)
     vi = 1.0 / e1c - 1.0 / n1c + 1.0 / e2c - 1.0 / n2c
-    se = math.sqrt(vi)
+    se = math.sqrt(max(vi, 0.0))
     return {
         "yi": yi, "vi": vi, "se": se,
         "ci_low": yi - _Z95 * se, "ci_high": yi + _Z95 * se,
@@ -102,6 +110,10 @@ def _or(cells: dict) -> dict:
         cells, "eventos_intervencao", "n_intervencao", "eventos_controle", "n_controle",
     )
     e1, n1, e2, n2 = int(e1), int(n1), int(e2), int(n2)
+    if n1 <= 0 or n2 <= 0:
+        raise ValueError("n_intervencao e n_controle devem ser > 0")
+    if e1 < 0 or e2 < 0 or e1 > n1 or e2 > n2:
+        raise ValueError("Eventos devem estar entre 0 e n do braço")
     a, b = e1, n1 - e1
     c, d = e2, n2 - e2
     cc = 0.0

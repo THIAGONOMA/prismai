@@ -3,19 +3,20 @@
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { reportApi, type ChecklistItem } from "@/lib/api/report";
-import { useJobStream } from "@/hooks/useJobStream";
+import { useReviewJob } from "@/hooks/useReviewJob";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Progress } from "@/components/ui/Progress";
 import { APPROVAL_STATUS } from "@/lib/vocab";
-import { useState } from "react";
 
 export default function ReportPage() {
   const { reviewId } = useParams() as { reviewId: string };
   const qc = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  const stream = useJobStream(jobId);
+  const job = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["report", reviewId] });
+    qc.invalidateQueries({ queryKey: ["checklist", reviewId] });
+  });
 
   const { data: report } = useQuery({
     queryKey: ["report", reviewId],
@@ -28,14 +29,8 @@ export default function ReportPage() {
 
   const run = useMutation({
     mutationFn: () => reportApi.run(reviewId),
-    onSuccess: (r) => setJobId(r.job_id),
+    onSuccess: (r) => job.startJob(r.job_id),
   });
-
-  if (stream.done && jobId) {
-    qc.invalidateQueries({ queryKey: ["report", reviewId] });
-    qc.invalidateQueries({ queryKey: ["checklist", reviewId] });
-    setJobId(null);
-  }
 
   const approve = useMutation({
     mutationFn: () => reportApi.approve(reviewId),
@@ -50,8 +45,8 @@ export default function ReportPage() {
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold">Relatório PRISMA</h2>
         <div className="flex gap-2">
-          <Button onClick={() => run.mutate()} loading={run.isPending || (!!jobId && !stream.done)}>
-            {jobId && !stream.done ? "Gerando…" : "Gerar relatório"}
+          <Button onClick={() => run.mutate()} loading={run.isPending || job.isRunning}>
+            {job.isRunning ? "Gerando…" : "Gerar relatório"}
           </Button>
           {report && report.status !== "approved" && (
             <Button variant="secondary" onClick={() => approve.mutate()}>Aprovar</Button>
@@ -59,7 +54,7 @@ export default function ReportPage() {
         </div>
       </div>
 
-      {jobId && !stream.done && (
+      {job.isRunning && (
         <Card>
           <p className="text-xs text-zinc-500 mb-2">Relatório em andamento…</p>
           <Progress value={0} max={0} indeterminate />

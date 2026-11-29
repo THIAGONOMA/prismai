@@ -3,10 +3,11 @@
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { synthesisApi, type SynthesisResult } from "@/lib/api/synthesis";
-import { useJobStream } from "@/hooks/useJobStream";
+import { useReviewJob } from "@/hooks/useReviewJob";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Input } from "@/components/ui/Input";
 import { Progress } from "@/components/ui/Progress";
 import { ForestPlot } from "@/components/prisma/ForestPlot";
 import { FunnelPlot } from "@/components/prisma/FunnelPlot";
@@ -16,25 +17,50 @@ import { useState } from "react";
 export default function SynthesisPage() {
   const { reviewId } = useParams() as { reviewId: string };
   const qc = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  const stream = useJobStream(jobId);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [outcomeKey, setOutcomeKey] = useState("");
+  const [outcomeName, setOutcomeName] = useState("");
+  const [outcomeTipo, setOutcomeTipo] = useState<"continuous" | "binary">("continuous");
+  const [outcomeMeasure, setOutcomeMeasure] = useState<"smd" | "md" | "rr" | "or">("smd");
 
+  const job = useReviewJob(() => {
+    qc.invalidateQueries({ queryKey: ["syntheses", reviewId] });
+    if (selectedKey) {
+      qc.invalidateQueries({ queryKey: ["forest", reviewId, selectedKey] });
+      qc.invalidateQueries({ queryKey: ["funnel", reviewId, selectedKey] });
+    }
+  });
+
+  const { data: synConfig } = useQuery({
+    queryKey: ["synthesis-config", reviewId],
+    queryFn: () => synthesisApi.getConfig(reviewId).catch(() => null),
+  });
   const { data: syntheses } = useQuery({
     queryKey: ["syntheses", reviewId],
     queryFn: () => synthesisApi.list(reviewId),
   });
 
-  const run = useMutation({
-    mutationFn: () => synthesisApi.run(reviewId),
-    onSuccess: (r) => setJobId(r.job_id),
+  const saveConfig = useMutation({
+    mutationFn: () => {
+      const existing = (synConfig?.config as { outcomes?: Record<string, unknown>[] } | undefined)?.outcomes ?? [];
+      const next = [
+        ...existing,
+        { key: outcomeKey.trim(), nome: outcomeName.trim() || outcomeKey.trim(), tipo: outcomeTipo, measure: outcomeMeasure },
+      ];
+      return synthesisApi.setConfig(reviewId, { version: "v1", outcomes: next });
+    },
+    onSuccess: () => {
+      setOutcomeKey("");
+      setOutcomeName("");
+      qc.invalidateQueries({ queryKey: ["synthesis-config", reviewId] });
+    },
   });
 
-  if (stream.done && jobId) {
-    qc.invalidateQueries({ queryKey: ["syntheses", reviewId] });
-    setJobId(null);
-  }
+  const run = useMutation({
+    mutationFn: () => synthesisApi.run(reviewId),
+    onSuccess: (r) => job.startJob(r.job_id),
+  });
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = syntheses?.find((s: SynthesisResult) => s.outcome_key === selectedKey);
 
   const { data: forest } = useQuery({
@@ -53,19 +79,76 @@ export default function SynthesisPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["syntheses", reviewId] }),
   });
 
+  const configuredOutcomes = (synConfig?.config as { outcomes?: { key: string; nome: string; measure: string }[] } | undefined)?.outcomes ?? [];
+
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold">Meta-análise</h2>
-        <Button onClick={() => run.mutate()} loading={run.isPending || (!!jobId && !stream.done)}>
-          {jobId && !stream.done ? "Sintetizando…" : "Executar síntese"}
+        <Button onClick={() => run.mutate()} loading={run.isPending || job.isRunning} disabled={configuredOutcomes.length === 0}>
+          {job.isRunning ? "Sintetizando…" : "Executar síntese"}
         </Button>
       </div>
 
-      {jobId && !stream.done && (
+      {run.error && (
+        <p className="text-xs text-red-600">{(run.error as Error).message}</p>
+      )}
+
+      <Card>
+        <h3 className="text-sm font-semibold mb-3 text-zinc-600 dark:text-zinc-400">
+          Configuração de desfechos ({configuredOutcomes.length})
+        </h3>
+        {configuredOutcomes.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-3">
+            {configuredOutcomes.map((o) => (
+              <Badge key={o.key} className="bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                {o.key} ({o.measure.toUpperCase()})
+              </Badge>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 items-center">
+          <Input placeholder="Chave (ex: desempenho)" value={outcomeKey} onChange={(e) => setOutcomeKey(e.target.value)} className="w-44" />
+          <Input placeholder="Nome do desfecho" value={outcomeName} onChange={(e) => setOutcomeName(e.target.value)} className="w-48" />
+          <select
+            value={outcomeTipo}
+            onChange={(e) => {
+              const t = e.target.value as "continuous" | "binary";
+              setOutcomeTipo(t);
+              setOutcomeMeasure(t === "continuous" ? "smd" : "rr");
+            }}
+            className="rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+          >
+            <option value="continuous">Contínuo</option>
+            <option value="binary">Binário</option>
+          </select>
+          <select
+            value={outcomeMeasure}
+            onChange={(e) => setOutcomeMeasure(e.target.value as "smd" | "md" | "rr" | "or")}
+            className="rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+          >
+            {outcomeTipo === "continuous" ? (
+              <>
+                <option value="smd">SMD (Hedges g)</option>
+                <option value="md">MD</option>
+              </>
+            ) : (
+              <>
+                <option value="rr">RR</option>
+                <option value="or">OR</option>
+              </>
+            )}
+          </select>
+          <Button variant="secondary" disabled={!outcomeKey.trim()} loading={saveConfig.isPending} onClick={() => saveConfig.mutate()}>
+            Adicionar desfecho
+          </Button>
+        </div>
+      </Card>
+
+      {job.isRunning && (
         <Card>
           <p className="text-xs text-zinc-500 mb-2">Síntese em andamento…</p>
-          <Progress value={0} max={0} indeterminate />
+          <Progress value={job.progress} max={job.total} indeterminate={job.total === 0} />
         </Card>
       )}
 
@@ -86,7 +169,7 @@ export default function SynthesisPage() {
                   <div>
                     <p className="text-sm font-medium">{s.outcome_key}</p>
                     <p className="text-xs text-zinc-500">
-                      {s.k_studies} estudos · {s.measure} · I²={(((s.i2 ?? 0) * 100).toFixed(0))}%
+                      {s.k_studies} estudos · {s.measure} · I²={(s.i2 ?? 0).toFixed(0)}%
                       {s.pooled_effect != null && ` · efeito pooled: ${s.pooled_effect.toFixed(3)}`}
                     </p>
                   </div>

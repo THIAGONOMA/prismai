@@ -9,19 +9,24 @@ interface Props {
 }
 
 export function FunnelPlot({ data, width = 400, height = 350 }: Props) {
+  if (!data.points || data.points.length === 0) {
+    return <p className="text-sm text-zinc-400">Sem pontos suficientes para gerar o Funnel Plot.</p>;
+  }
+
   const pad = { top: 30, right: 30, bottom: 40, left: 60 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
+  const pooled = data.pooled ?? 0;
   const allYi = data.points.map((p) => p.yi);
-  const allSe = data.points.map((p) => p.se);
-  const yiMin = Math.min(...allYi, data.pooled) - 0.5;
-  const yiMax = Math.max(...allYi, data.pooled) + 0.5;
-  const seMax = Math.max(...allSe) * 1.1;
+  const allSe = data.points.map((p) => p.se).filter((s) => isFinite(s) && s > 0);
+  const yiMin = Math.min(...allYi, pooled) - 0.5;
+  const yiMax = Math.max(...allYi, pooled) + 0.5;
+  const seMax = Math.max(...allSe, 0.1) * 1.1;
 
-  const scaleX = (v: number) => pad.left + ((v - yiMin) / (yiMax - yiMin)) * plotW;
+  const scaleX = (v: number) => pad.left + ((v - yiMin) / Math.max(yiMax - yiMin, 1e-6)) * plotW;
   const scaleY = (v: number) => pad.top + (v / seMax) * plotH;
-  const pooledX = scaleX(data.pooled);
+  const pooledX = scaleX(pooled);
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-[25rem]" style={{ fontFamily: "'Geist', system-ui, sans-serif" }}>
@@ -31,7 +36,7 @@ export function FunnelPlot({ data, width = 400, height = 350 }: Props) {
 
       {/* pseudo-CI region */}
       <polygon
-        points={`${pooledX},${pad.top} ${scaleX(data.pooled - 1.96 * seMax)},${pad.top + plotH} ${scaleX(data.pooled + 1.96 * seMax)},${pad.top + plotH}`}
+        points={`${pooledX},${pad.top} ${scaleX(pooled - 1.96 * seMax)},${pad.top + plotH} ${scaleX(pooled + 1.96 * seMax)},${pad.top + plotH}`}
         fill="#f4f4f5"
         className="dark:fill-zinc-800"
         opacity={0.6}

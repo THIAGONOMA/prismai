@@ -50,11 +50,13 @@ async def get_prisma_flow_svg(review_id: str, repo: ReviewRepository = Depends(g
 async def get_prisma_flow_png(review_id: str, repo: ReviewRepository = Depends(get_repo)):
     from prismai.report.diagram import render_prisma_png
 
+    from pathlib import Path
+
     flow = await _get_flow(repo, review_id)
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        render_prisma_png(flow, f.name)
-        f.seek(0)
-        data = open(f.name, "rb").read()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_path = Path(tmpdir) / "flow.png"
+        render_prisma_png(flow, str(out_path))
+        data = out_path.read_bytes()
     return Response(content=data, media_type="image/png")
 
 
@@ -158,15 +160,24 @@ async def get_report_docx(review_id: str, repo: ReviewRepository = Depends(get_r
         raise HTTPException(404, "Report not found")
     flow = PrismaFlowCounts(**(report.get("flow_counts") or {}))
     checklist = report.get("checklist", {})
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as f:
-        render_docx(report, flow, checklist, f.name)
-        data = open(f.name, "rb").read()
-    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    headers={"Content-Disposition": "attachment; filename=report.docx"})
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_path = Path(tmpdir) / "report.docx"
+        render_docx(report, flow, checklist, str(out_path))
+        data = out_path.read_bytes()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": "attachment; filename=report.docx"},
+    )
 
 
 @router.get("/{review_id}/export")
 async def export_package(review_id: str, repo: ReviewRepository = Depends(get_repo)):
+    import re
+    from pathlib import Path
+
     from prismai.report.export import build_reproducibility_package
 
     report = await repo.get_report(review_id, kind="prisma")
@@ -175,8 +186,13 @@ async def export_package(review_id: str, repo: ReviewRepository = Depends(get_re
     dossie = await montar_dossie(repo, review_id)
     flow = PrismaFlowCounts(**(report.get("flow_counts") or {}))
     checklist = report.get("checklist", {})
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as f:
-        build_reproducibility_package(dossie, report, flow, checklist, f.name)
-        data = open(f.name, "rb").read()
-    return Response(content=data, media_type="application/zip",
-                    headers={"Content-Disposition": f"attachment; filename={review_id}_prisma_package.zip"})
+    safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", review_id).strip("._-") or "review"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_path = Path(tmpdir) / f"{safe_id}_prisma_package.zip"
+        build_reproducibility_package(dossie, report, flow, checklist, str(out_path))
+        data = out_path.read_bytes()
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_id}_prisma_package.zip"'},
+    )

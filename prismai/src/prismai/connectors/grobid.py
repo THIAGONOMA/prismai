@@ -78,7 +78,8 @@ async def extract_document(
         resp.raise_for_status()
 
     tei_xml = resp.text
-    root = etree.fromstring(tei_xml.encode("utf-8"))
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(tei_xml.encode("utf-8"), parser=parser)
 
     sections = _parse_tei_sections(root)
     content_text = "\n\n".join(s["text"] for s in sections)

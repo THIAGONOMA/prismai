@@ -8,16 +8,18 @@ from prismai.graphs.rob import assess_rob
 
 
 class FakeRobLLM:
-    """Returns all-Y answers for every domain."""
+    """Returns low-risk answers respecting Cochrane RoB 2 signalling polarity."""
 
     def invoke(self, prompt: str):
         import re
+
+        from prismai.checks.rob2 import _RISK_ON_YES
 
         questions = re.findall(r"- (\d+\.\d+):", prompt)
         data = [
             {
                 "question_id": q,
-                "answer": "Y",
+                "answer": "N" if q in _RISK_ON_YES else "Y",
                 "reasoning": "Evidence supports favorable assessment.",
                 "evidence_text": "randomized controlled trial with adequate blinding",
             }
@@ -62,21 +64,26 @@ def test_rob_pipeline_all_low():
     assert len(resp.resultado.domains) == 5
     for d in resp.resultado.domains:
         assert d.judgment == "low"
+        assert all(a.evidence is not None for a in d.answers)
     assert "latencia_s" in metrics
 
 
 class HighRiskLLM:
-    """Returns N for first question of each domain."""
+    """Returns high-risk answer for first question of each domain."""
 
     def invoke(self, prompt: str):
         import re
 
+        from prismai.checks.rob2 import _RISK_ON_YES
+
         questions = re.findall(r"- (\d+\.\d+):", prompt)
         data = []
         for i, q in enumerate(questions):
+            high_ans = "Y" if q in _RISK_ON_YES else "N"
+            low_ans = "N" if q in _RISK_ON_YES else "Y"
             data.append({
                 "question_id": q,
-                "answer": "N" if i == 0 else "Y",
+                "answer": high_ans if i == 0 else low_ans,
                 "reasoning": "Test reasoning.",
                 "evidence_text": "randomized controlled trial with adequate blinding",
             })

@@ -53,6 +53,11 @@ def render_forest_png(data: dict, path: str) -> str:
 
     studies = data.get("studies", [])
     if not studies:
+        fig, ax = plt.subplots(figsize=(6, 2.5))
+        ax.text(0.5, 0.5, "Sem estudos para exibir", ha="center", va="center", fontsize=10)
+        ax.axis("off")
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
         return path
 
     fig, ax = plt.subplots(figsize=(8, max(3, len(studies) * 0.4 + 1)))
@@ -60,13 +65,13 @@ def render_forest_png(data: dict, path: str) -> str:
     for i, s in enumerate(studies):
         y_pos = len(studies) - 1 - i
         yi = s["yi"]
-        lo = s.get("ci_low", yi)
-        hi = s.get("ci_high", yi)
+        lo = s.get("ci_low") if s.get("ci_low") is not None else yi
+        hi = s.get("ci_high") if s.get("ci_high") is not None else yi
         ax.plot([lo, hi], [y_pos, y_pos], "b-", linewidth=1)
         ax.plot(yi, y_pos, "bs", markersize=5)
         labels.append(s.get("label", f"Study {i + 1}"))
 
-    p = data.get("pooled", {})
+    p = data.get("pooled") or {}
     if p.get("yi") is not None:
         ax.axvline(p["yi"], color="red", linestyle="--", linewidth=0.8)
         diamond_y = -0.5
@@ -76,7 +81,9 @@ def render_forest_png(data: dict, path: str) -> str:
     ax.set_yticklabels(labels, fontsize=8)
     ax.set_xlabel(data.get("measure", "Effect"))
     ax.axvline(0, color="gray", linestyle=":", linewidth=0.5)
-    ax.set_title(f"Forest Plot (I²={data.get('i2', 0):.1f}%)")
+    i2_val = data.get("i2")
+    title = f"Forest Plot (I²={i2_val:.1f}%)" if i2_val is not None else "Forest Plot"
+    ax.set_title(title)
     plt.tight_layout()
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -93,14 +100,15 @@ def render_funnel_png(data: dict, path: str) -> str:
         raise ImportError("matplotlib é necessário para renderizar plots: pip install matplotlib") from exc
 
     points = data.get("points", [])
-    pooled = data.get("pooled", 0)
+    pooled = data.get("pooled")
 
     fig, ax = plt.subplots(figsize=(6, 5))
     if points:
         xs = [p["yi"] for p in points]
         ys = [p["se"] for p in points]
         ax.scatter(xs, ys, c="blue", s=20, zorder=3)
-    ax.axvline(pooled, color="red", linestyle="--", linewidth=0.8)
+    if pooled is not None:
+        ax.axvline(pooled, color="red", linestyle="--", linewidth=0.8)
     ax.invert_yaxis()
     ax.set_xlabel("Effect Size")
     ax.set_ylabel("Standard Error")

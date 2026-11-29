@@ -64,7 +64,7 @@ async def import_records(review_id: str, body: ImportRecordsRequest, repo: Revie
     except KeyError as e:
         raise HTTPException(404, str(e)) from e
     await repo.add_import_run(review_id, {
-        "source": "manual", "total_found": len(body.records), "imported": n, "duplicates": 0,
+        "source": "manual", "total_found": len(body.records), "imported": n, "duplicates": dup_count,
     })
     return ImportResponse(imported=n, duplicates=dup_count)
 
@@ -102,3 +102,11 @@ async def get_decisions(review_id: str, repo: ReviewRepository = Depends(get_rep
 @router.get("/{review_id}/traces")
 async def get_traces(review_id: str, repo: ReviewRepository = Depends(get_repo)):
     return await repo.get_traces(review_id)
+
+
+@router.get("/{review_id}/import-runs")
+async def get_import_runs(review_id: str, repo: ReviewRepository = Depends(get_repo)):
+    review = await repo.get_review(review_id)
+    if review is None:
+        raise HTTPException(404, "Review not found")
+    return await repo.get_import_runs(review_id)

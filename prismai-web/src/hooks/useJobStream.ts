@@ -33,7 +33,14 @@ export function useJobStream(jobId: string | null): UseJobStreamReturn {
   }, []);
 
   useEffect(() => {
-    if (!jobId) return;
+    if (!jobId) {
+      cleanup();
+      setProgress(0);
+      setTotal(0);
+      setDone(false);
+      setError(null);
+      return;
+    }
     setProgress(0);
     setTotal(0);
     setDone(false);

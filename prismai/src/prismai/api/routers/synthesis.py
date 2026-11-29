@@ -6,7 +6,7 @@ import logging
 import tempfile
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 from prismai.api.deps import get_repo
 from prismai.api.jobs import create_job, get_job, publish_event
@@ -189,7 +189,7 @@ async def get_funnel_data(
     syn = await repo.get_synthesis(review_id, outcome_key)
     if syn is None:
         raise HTTPException(404, f"Synthesis for outcome '{outcome_key}' not found")
-    data = funnel_data_for_plot(syn.get("study_effects", []), syn.get("pooled_effect", 0))
+    data = funnel_data_for_plot(syn.get("study_effects", []), syn.get("pooled_effect") or 0.0)
     return data
 
 
@@ -199,19 +199,22 @@ async def get_forest_png(
     outcome_key: str,
     repo: ReviewRepository = Depends(get_repo),
 ):
+    from pathlib import Path
+
     from prismai.synthesis.plot import render_forest_png
 
     syn = await repo.get_synthesis(review_id, outcome_key)
     if syn is None:
         raise HTTPException(404, f"Synthesis for outcome '{outcome_key}' not found")
     data = forest_data(syn.get("study_effects", []), syn, syn.get("measure", ""))
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        path = f.name
-    try:
-        render_forest_png(data, path)
-    except ImportError as e:
-        raise HTTPException(501, str(e))
-    return FileResponse(path, media_type="image/png")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / "forest.png"
+        try:
+            render_forest_png(data, str(path))
+        except ImportError as e:
+            raise HTTPException(501, str(e)) from e
+        content = path.read_bytes()
+    return Response(content=content, media_type="image/png")
 
 
 @router.get("/{review_id}/synthesis/{outcome_key}/funnel.png")
@@ -220,16 +223,19 @@ async def get_funnel_png(
     outcome_key: str,
     repo: ReviewRepository = Depends(get_repo),
 ):
+    from pathlib import Path
+
     from prismai.synthesis.plot import render_funnel_png
 
     syn = await repo.get_synthesis(review_id, outcome_key)
     if syn is None:
         raise HTTPException(404, f"Synthesis for outcome '{outcome_key}' not found")
-    data = funnel_data_for_plot(syn.get("study_effects", []), syn.get("pooled_effect", 0))
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        path = f.name
-    try:
-        render_funnel_png(data, path)
-    except ImportError as e:
-        raise HTTPException(501, str(e))
-    return FileResponse(path, media_type="image/png")
+    data = funnel_data_for_plot(syn.get("study_effects", []), syn.get("pooled_effect") or 0.0)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / "funnel.png"
+        try:
+            render_funnel_png(data, str(path))
+        except ImportError as e:
+            raise HTTPException(501, str(e)) from e
+        content = path.read_bytes()
+    return Response(content=content, media_type="image/png")

@@ -23,14 +23,22 @@ async def import_file(
     if review is None:
         raise HTTPException(404, f"Review '{review_id}' not found")
 
-    content = await file.read()
+    max_bytes = 20 * 1024 * 1024  # 20 MB
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(1024 * 1024):
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(413, "Arquivo excede o limite de 20 MB")
+        chunks.append(chunk)
+    content = b"".join(chunks)
     filename = file.filename or "unknown.csv"
 
     try:
         records, fmt = detect_and_parse(content, filename)
     except Exception as e:
         logger.exception("Failed to parse uploaded file %s", filename)
-        raise HTTPException(400, f"Erro ao processar arquivo: {e}") from e
+        raise HTTPException(400, "Erro ao processar arquivo enviado") from e
 
     if not records:
         return FileImportResponse(imported=0, duplicates=0, format=fmt)
